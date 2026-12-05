@@ -14,7 +14,7 @@ Stack base de un homelab o servidor con Docker: **proxy inverso con HTTPS autom�
 | **Uptime Kuma** | Disponibilidad de webs, puertos y contenedores; página de estado pública y avisos por Telegram | `status.tudominio.com` |
 | **Glances** | CPU, RAM, discos, red, sensores y contenedores del host en tiempo real | `performance.tudominio.com` |
 | **Portainer CE + agente** | Despliega y actualiza todos los stacks desde sus repos de GitHub | `portainer.tudominio.com` |
-| **telegram-ip-bot** | Avisa por Telegram cuando cambia la IP pública | — |
+| **telegram-ip-bot** | Envía la IP pública por Telegram cada 10 min | — |
 
 Guía completa con capturas: **https://www.web82.es/html/SysAdmin/inverso.html**
 

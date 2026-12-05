@@ -14,7 +14,7 @@ Base stack for a Docker homelab or server: **reverse proxy with automatic HTTPS*
 | **Uptime Kuma** | Uptime of sites, ports and containers; public status page and Telegram alerts | `status.yourdomain.com` |
 | **Glances** | Live CPU, RAM, disks, network, sensors and containers of the host | `performance.yourdomain.com` |
 | **Portainer CE + agent** | Deploys and updates every stack from its GitHub repo | `portainer.yourdomain.com` |
-| **telegram-ip-bot** | Telegram message when the public IP changes | — |
+| **telegram-ip-bot** | Sends the public IP to Telegram every 10 min | — |
 
 Full guide with screenshots (Spanish): **https://www.web82.es/html/SysAdmin/inverso.html**
 
