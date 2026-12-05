@@ -102,7 +102,9 @@ services:
     restart: unless-stopped
     pid: "host"
     environment:
-      - GLANCES_OPT=-w
+      - GLANCES_OPT=-w -B 0.0.0.0   # Glances 5 escucha solo en 127.0.0.1 por defecto: Traefik no llegaba (502)
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro   # plugin de contenedores
     networks:
       - web
     labels:
@@ -115,11 +117,46 @@ services:
       - "traefik.http.routers.glances.middlewares=glances-stripprefix,glances-auth"
       - "traefik.http.middlewares.glances-auth.basicauth.users=${GLANCES_AUTH_USERPASS}"
 
+  portainer:
+    image: portainer/portainer-ce:lts
+    container_name: portainer
+    restart: always
+    command: -H tcp://portainer_agent:9001 --tlsskipverify
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - portainer_data:/data
+    networks:
+      - web
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.portainer.rule=Host(`portainer.web82.es`)"
+      - "traefik.http.routers.portainer.entrypoints=websecure"
+      - "traefik.http.routers.portainer.tls.certresolver=myresolver"
+      - "traefik.http.routers.portainer.tls=true"
+      - "traefik.http.services.portainer.loadbalancer.server.port=9000"
+
+  portainer_agent:
+    image: portainer/agent:lts
+    container_name: portainer_agent
+    restart: always
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /mnt/raid0/docker/volumes:/var/lib/docker/volumes   # data-root real de Docker
+      - /:/host
+    networks:
+      - web
+
 networks:
   web:
     external: true
 
 volumes:
+  portainer_data:
+    driver: local
+    driver_opts:
+      type: none
+      device: /mnt/raid0/BlackOpsDocker/portainer
+      o: bind
 
   uptime_kuma_data:
     driver: local

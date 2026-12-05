@@ -133,12 +133,8 @@ Thank you for using BlackOpsDocker! 🚀
 
 ---
 
-## Portainer (fuera del stack)
-Portainer y su agente están en **`portainer-compose.yml`** y se despliegan a mano, no como stack de Portainer
-(Portainer no puede redesplegarse a sí mismo: se pararía a mitad del despliegue).
-
-```bash
-docker compose -f portainer-compose.yml -p portainer up -d
-```
-El resto de servicios de `docker-compose.yml` (Traefik, Uptime Kuma, Prometheus, Glances, Jaeger, whoami y el bot de IP)
-se despliegan como el stack `blackopsdocker` de Portainer desde este repositorio.
+## Portainer dentro del stack
+Portainer y su agente forman parte de este stack y Portainer lo gestiona. Como no puede redesplegarse a sí mismo
+(se pararía a mitad), los cambios que afecten al stack se aplican con **`scripts/redeploy-blackopsdocker`**:
+levanta un Portainer temporal sin datos, despliega desde él este repositorio (con Portainer incluido) y lo borra.
+El Portainer principal vuelve con sus datos y sigue gestionando el stack `blackopsdocker`.

@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""redeploy-blackopsdocker (serverC, root) — despliega el stack BlackOpsDocker (que INCLUYE Portainer) con un
+Portainer TEMPORAL, para que el Portainer principal no se pare a sí mismo a mitad del despliegue.
+1) lee las variables del stack 'blackopsdocker' del Portainer principal   2) arranca 'portainer-tmp' (sin datos)
+3) quita portainer/portainer_agent   4) el temporal despliega el stack desde GitHub   5) borra el temporal.
+El Portainer principal vuelve con sus datos (/mnt/raid0/BlackOpsDocker/portainer) y sigue gestionando el stack.
+Antes: parar keepalived de serverC2 y www-failover.timer de serverM (Traefik se recrea unos segundos)."""
+import json, secrets, subprocess, sys, time, urllib.request, urllib.error
+REPO = "https://github.com/Anthonyx82/BlackOpsDocker"; NAME = "blackopsdocker"
+def sh(*a, **k): return subprocess.run(list(a), capture_output=True, text=True, **k)
+def ip(c): return sh("docker", "inspect", "-f", '{{(index .NetworkSettings.Networks "web").IPAddress}}', c).stdout.strip()
+def call(base, m, p, body=None, hdr=None, form=None, t=600):
+    h = {"Content-Type": "application/json"}; h.update(hdr or {}); data = json.dumps(body).encode() if body is not None else None
+    if form is not None: data = urllib.parse.urlencode(form).encode(); h["Content-Type"] = "application/x-www-form-urlencoded"
+    with urllib.request.urlopen(urllib.request.Request(base + p, method=m, data=data, headers=h), timeout=t) as r:
+        x = r.read(); return json.loads(x) if x else None
+import urllib.parse
+def wait(f, secs, what):
+    for _ in range(secs // 3):
+        try:
+            if f(): return True
+        except Exception: pass
+        time.sleep(3)
+    sys.exit("ERROR: tiempo agotado esperando " + what)
+K = open("/root/.portainer_token").read().strip(); M = "http://%s:9000/api" % ip("portainer")
+st = next(s for s in call(M, "GET", "/stacks", hdr={"X-API-Key": K}) if s["Name"] == NAME)
+env = st.get("Env") or []; ref = st["GitConfig"]["ReferenceName"]; cf = st["GitConfig"]["ConfigFilePath"]
+print("variables del stack: %d · rama %s · %s" % (len(env), ref, cf))
+sh("docker", "rm", "-f", "portainer-tmp")
+r = sh("docker", "run", "-d", "--name", "portainer-tmp", "--network", "web", "-v", "/var/run/docker.sock:/var/run/docker.sock",
+       "portainer/portainer-ce:lts")
+if r.returncode: sys.exit("ERROR arrancando portainer-tmp: " + r.stderr)
+try:
+    T = "http://%s:9000/api" % ip("portainer-tmp")
+    wait(lambda: call(T, "GET", "/system/status", t=5), 90, "portainer-tmp")
+    pw = secrets.token_urlsafe(24)
+    call(T, "POST", "/users/admin/init", {"Username": "admin", "Password": pw})
+    jwt = call(T, "POST", "/auth", {"Username": "admin", "Password": pw})["jwt"]; A = {"Authorization": "Bearer " + jwt}
+    ep = call(T, "POST", "/endpoints", hdr=A, form={"Name": "local", "EndpointCreationType": "1"})["Id"]
+    for c in ("portainer", "portainer_agent"): sh("docker", "rm", "-f", c)
+    t0 = time.time()
+    call(T, "POST", "/stacks/create/standalone/repository?endpointId=%d" % ep, hdr=A, t=1200, body={
+        "name": NAME, "repositoryURL": REPO, "repositoryReferenceName": ref, "composeFile": cf,
+        "repositoryAuthentication": False, "env": env, "additionalFiles": [], "autoUpdate": None})
+    wait(lambda: sh("docker", "inspect", "-f", "{{.State.Running}}", "portainer").stdout.strip() == "true", 600, "portainer principal")
+    print("stack desplegado por el Portainer temporal en %d s" % (time.time() - t0))
+finally:
+    sh("docker", "rm", "-f", "portainer-tmp")
+M = "http://%s:9000/api" % ip("portainer")
+wait(lambda: call(M, "GET", "/stacks/%d" % st["Id"], hdr={"X-API-Key": K}, t=5), 120, "API del Portainer principal")
+print("Portainer principal de vuelta; stack %s (id %d) sigue gestionado por él" % (NAME, st["Id"]))
+for c in ("portainer", "portainer_agent", "traefik", "glances"):
+    print("  %-16s %s" % (c, sh("docker", "inspect", "-f", "{{.State.Status}} {{index .Config.Labels \"com.docker.compose.project\"}}", c).stdout.strip()))
