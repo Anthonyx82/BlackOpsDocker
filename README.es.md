@@ -49,7 +49,7 @@ Guía completa con capturas: **https://www.web82.es/html/SysAdmin/inverso.html**
 ├── .env.example              # variables necesarias (copiar a .env)
 ├── traefik/
 │   ├── traefik.yml           # configuración estática de Traefik
-│   ├── dynamic_conf.yml      # middlewares de ejemplo (rate limit, fail2ban, sablier)
+│   ├── dynamic_conf.yml      # seguridad: fail2ban, rate limit, cabeceras, TLS
 │   ├── acme.json             # certificados (NO versionado, chmod 600)
 │   └── logs/                 # access.log (NO versionado; rotarlo con logrotate)
 ├── prometheus/prometheus.yml # qué scrapea Prometheus
@@ -116,10 +116,48 @@ Requisitos: Docker + Docker Compose v2, un dominio con los subdominios apuntando
 
 ## Seguridad
 
-- Solo 80/443 abiertos; el resto de puertos (9000, 8082, 9090, 16686, 61208) solo dentro de la red `web`.
-- El dashboard de Traefik va con `api.insecure: false` y basic auth.
-- `.env`, `acme.json`, logs y datos de Portainer y Kuma están en `.gitignore`.
-- Uptime Kuma y Portainer montan `docker.sock`: protege bien sus contraseñas.
+Toda ruta HTTPS pasa por la cadena global **`secure-chain`** (`traefik/dynamic_conf.yml`), aplicada desde `traefik.yml` a la entrada `websecure`. No hay que añadir labels a cada web.
+
+| Capa | Qué hace |
+|---|---|
+| **Fail2ban** (plugin `tomMoulard/fail2ban` v0.11) | Bloquea y banea al momento las rutas típicas de escáneres (`/.env`, `/.git`, `wp-login.php`, `phpmyadmin`, `cgi-bin`…). Cuenta los 401/403/405 de cada IP: con 20 en 10 min, ban de 3 h. El ban vale para **todos los dominios** y sobrevive a reinicios (`logs/fail2ban-jail.csv`). LAN y redes Docker en lista blanca. |
+| **Rate limit** | 100 peticiones/s por IP (ráfagas de 300) → 429. |
+| **InFlightReq** | Máximo 100 peticiones simultáneas por IP. |
+| **Cabeceras** | HSTS 1 año con subdominios, `X-Frame-Options: SAMEORIGIN`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`; quita `Server`, `X-Powered-By` y la cabecera `Forwarded` del cliente. |
+| **TLS** | Mínimo TLS 1.2, solo suites ECDHE con AEAD, curvas X25519/P-256/P-384 y `sniStrict` (las conexiones a la IP sin dominio se rechazan). |
+| **Entrada HTTP** | Todo `:80` redirige a HTTPS (301); el reto ACME de Let's Encrypt sigue funcionando. |
+| **Peticiones raras** | `aliasHeadersStrategy: delete` (cabeceras tipo `X_Auth_User` que imitan a `X-Auth-User`) y rechazo de `%00` y `%5C` en la ruta. |
+
+Además:
+
+- Solo están abiertos 80/443. El resto de puertos (9000, 8082, 9090, 16686, 61208) solo se ven dentro de la red `web`.
+- Los paneles de administración van con basic auth (bcrypt), y el dashboard con `api.insecure: false`.
+- `.env`, `acme.json`, los logs y los datos de Portainer y Kuma están en `.gitignore`.
+- Uptime Kuma y Portainer montan `docker.sock`: usa contraseñas fuertes.
+
+Para ver o quitar bans:
+
+```bash
+cat traefik/logs/fail2ban-jail.csv           # IP,fecha de cada ban
+docker logs traefik 2>&1 | grep "IP banned"
+# desbanear: borra sus líneas del csv y reinicia Traefik
+```
+
+Si alguna web necesita otra cosa (p. ej. dejar que la incrusten en un iframe), crea su propio middleware `headers` y añádelo por labels: se aplica después de la cadena global.
+
+Para rotar el fichero de bans, ejemplo de `/etc/logrotate.d/traefik-fail2ban`:
+
+```
+/mnt/raid0/BlackOpsDocker/traefik/logs/fail2ban-jail.csv {
+  weekly
+  rotate 2
+  maxsize 5M
+  compress
+  missingok
+  notifempty
+  copytruncate
+}
+```
 
 ## Licencia
 

@@ -1,82 +1,88 @@
-# Habilitar Tracing con OpenTelemetry (usando Jaeger como backend)
+# =====================================================================
+#  Traefik — configuración ESTÁTICA (cambiarla requiere reiniciar Traefik)
+#  La configuración dinámica (middlewares, TLS) está en dynamic_conf.yml
+#  y se recarga sola al guardar el fichero.
+# =====================================================================
+
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
+  # Borra cabeceras cuyo nombre «imita» a otra (X_Auth_User, X.Auth.User → X-Auth-User):
+  # evita suplantar cabeceras ante backends PHP/NGINX/CGI que las normalizan.
+  aliasHeadersStrategy: delete
+
+# Trazas con OpenTelemetry → Jaeger
 tracing:
   otlp:
     http:
-      endpoint: "http://jaeger:4318/v1/traces"  # URL del colector OpenTelemetry que recibe las trazas
+      endpoint: "http://jaeger:4318/v1/traces"
 
-# Habilitar métricas Prometheus
+# Métricas para Prometheus (entrypoint interno :8082, no publicado al host)
 metrics:
   prometheus:
     entryPoint: metrics
     addEntryPointsLabels: true
+    addRoutersLabels: true
     addServicesLabels: true
 
 entryPoints:
   web:
     address: ":80"
+    http:
+      # Todo HTTP → HTTPS (el reto ACME de Let's Encrypt sigue funcionando: tiene prioridad máxima)
+      redirections:
+        entryPoint:
+          to: websecure
+          scheme: https
+          permanent: true
+
   websecure:
     address: ":443"
+    http:
+      # Middlewares de seguridad aplicados a TODAS las rutas HTTPS (definidos en dynamic_conf.yml)
+      middlewares:
+        - secure-chain@file
+      # Rechaza rutas con caracteres codificados peligrosos (path traversal / evasión de filtros)
+      encodedCharacters:
+        allowEncodedNullCharacter: false   # %00
+        allowEncodedBackSlash: false       # %5C
     transport:
       respondingTimeouts:
         readTimeout: 3600s   # subidas grandes (gestor de archivos de Pterodactyl); por defecto 60 s
         idleTimeout: 180s
+
   metrics:
     address: ":8082"
 
 api:
   dashboard: true
-  insecure: false  # IMPORTANTE: No uses `insecure: true` en producción
+  insecure: false   # el dashboard solo por HTTPS, con router y basic auth (labels del contenedor)
 
 providers:
   docker:
-    exposedByDefault: false
+    exposedByDefault: false   # nada se publica sin traefik.enable=true
   file:
-    filename: "/etc/traefik/dynamic.yml"
+    filename: "/etc/traefik/dynamic_conf.yml"
+    watch: true
 
 certificatesResolvers:
   myresolver:
     acme:
-      email: "antoniomartinmanzanares2004@gmail.com"  # Pon aquí tu email para Let’s Encrypt
+      email: "antoniomartinmanzanares2004@gmail.com"   # tu email para Let's Encrypt
       storage: "/acme.json"
       keyType: "RSA4096"
       httpChallenge:
-        entryPoint: "web"  # Desafío HTTP para obtener el certificado
-
-http:
-  routers:
-    traefik:
-      rule: "Host(`anthonyx82.ddns.net`) && PathPrefix(`/traefik`)"
-      service: "api@internal"
-      entryPoints:
-        - "websecure"
-      tls:
-        certResolver: "myresolver"
-
-    # Catch-all para hosts inválidos
-    catchall:
-      rule: "HostRegexp(`{host:.+}`)"
-      service: "noop@internal"
-      entryPoints:
-        - "web"
-        - "websecure"
-      middlewares:
-        - ratelimit
-        - fail2ban
-
+        entryPoint: "web"
 
 experimental:
   plugins:
-    sablier:
-      moduleName: "github.com/sablierapp/sablier"
-      version: "v1.8.5"
     fail2ban:
       moduleName: "github.com/tomMoulard/fail2ban"
-      version: "v0.8.3"
+      version: "v0.11.0"
 
 log:
-  level: DEBUG
+  level: INFO
 
-# Habilitar access log
 accessLog:
   filePath: "/var/log/traefik/access.log"
   bufferingSize: 10

@@ -1,44 +1,114 @@
+# =====================================================================
+#  Traefik — configuración DINÁMICA (se recarga sola al guardar)
+#  secure-chain se aplica a TODAS las rutas HTTPS desde traefik.yml
+#  (entryPoints.websecure.http.middlewares). Las rutas pueden añadir
+#  además sus propios middlewares con labels (basic auth, etc.).
+# =====================================================================
+
 http:
   middlewares:
-    redirect:
-      redirectScheme:
-        scheme: https
-    my-sablier:
-      plugin:
-        sablier:
-          dynamic:
-            displayName: sablier
-            refreshFrequency: 5s
-            showDetails: "true"
-            theme: hacker-terminal
-          group: default
-          names: whoami,nginx
-          sablierUrl: http://sablier:10000
-          sessionDuration: 1m
-    ratelimit:
-      rateLimit:
-        average: 5
-        burst: 10
+
+    # ---- Cadena global: el orden importa (primero se corta lo malo) ----
+    secure-chain:
+      chain:
+        middlewares:
+          - fail2ban
+          - ratelimit
+          - inflight
+          - security-headers
+
+    # ---- Fail2ban: banea IPs que escanean o fuerzan contraseñas ----
+    #  - Bloquea al momento (403) rutas típicas de escáneres: /.env, /.git, wp-login, phpmyadmin…
+    #  - Cuenta las respuestas 401/403/405 de cada IP; con 20 en 10 min, la IP queda baneada 3 h
+    #    en TODOS los dominios (jail compartido en fichero, sobrevive a reinicios).
+    #  - Las redes privadas (LAN y Docker) nunca se banean.
     fail2ban:
       plugin:
-        fail2-ban:
-          maxRetries: 5
-          findTime: 10m
-          banTime: 4h
-          whitelist:
-            - 127.0.0.1
+        fail2ban:
+          logLevel: INFO
+          allowlist:
+            ip:
+              - "127.0.0.0/8"
+              - "10.0.0.0/8"
+              - "172.16.0.0/12"
+              - "192.168.0.0/16"
+              - "::1"
+          jail:
+            - type: inMemory
+              configuration:
+                path: "/var/log/traefik/fail2ban-jail.csv"
+          rules:
+            enabled: true
+            findtime: "10m"
+            bantime: "3h"
+            maxretry: 20
+            statuscode: "401,403,405"
+            urlregexps:
+              - regexp: "/\\.(env|git|svn|hg|aws|ssh|htpasswd|htaccess|DS_Store|vscode|idea)([/._-]|$)"
+                mode: block
+              - regexp: "/(wp-admin|wp-login\\.php|wp-includes|wp-content|xmlrpc\\.php|wp-config)"
+                mode: block
+              - regexp: "/(phpmyadmin|phpMyAdmin|pma|myadmin|adminer)(/|\\.php|$)"
+                mode: block
+              - regexp: "/(phpinfo|info|test|shell|eval-stdin)\\.php"
+                mode: block
+              - regexp: "/(cgi-bin|boaform|HNAP1|SDK/webLanguage|vendor/phpunit|owa/auth|remote/login|geoserver)"
+                mode: block
 
-  # -------------------------------------------------------------
-  # Servicio balanceado 70/30 entre PC1 y PC2
-  # -------------------------------------------------------------
-  #services:
-    #springboot-service:
-      #loadBalancer:
-        # Servidores que forman el backend
-        #servers:
-          #- url: "http://127.0.0.1:8080"      # PC1 App (local)
-            #weight: 7                         # Peso 70%
-          #- url: "http://192.168.1.50:8080"  # PC2 App (LAN)
-            #weight: 3                         # Peso 30%
-        # Nota: los pesos determinan la proporción del tráfico
-        # sticky: true   # opcional si quieres sesiones persistentes
+    # ---- Límite de peticiones por IP (anti-flood; holgado para el mapa y los paneles) ----
+    ratelimit:
+      rateLimit:
+        average: 100
+        period: 1s
+        burst: 300
+
+    # ---- Máximo de peticiones simultáneas por IP ----
+    inflight:
+      inFlightReq:
+        amount: 100
+
+    # ---- Cabeceras de seguridad ----
+    security-headers:
+      headers:
+        stsSeconds: 31536000           # HSTS 1 año
+        stsIncludeSubdomains: true
+        forceSTSHeader: true
+        contentTypeNosniff: true       # X-Content-Type-Options: nosniff
+        customFrameOptionsValue: "SAMEORIGIN"   # anti-clickjacking (iframes solo del mismo sitio)
+        referrerPolicy: "strict-origin-when-cross-origin"
+        permissionsPolicy: "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
+        customRequestHeaders:
+          Forwarded: ""                # Traefik no filtra la cabecera RFC 7239 del cliente: la quitamos
+        customResponseHeaders:
+          X-Powered-By: ""             # no revelar tecnología del backend
+          Server: ""
+          X-Permitted-Cross-Domain-Policies: "none"
+
+# ---- TLS para todos los dominios ----
+tls:
+  options:
+    default:
+      minVersion: VersionTLS12
+      sniStrict: true                  # rechaza conexiones sin dominio (escáneres por IP)
+      curvePreferences:
+        - X25519
+        - CurveP256
+        - CurveP384
+      cipherSuites:                    # solo para TLS 1.2; TLS 1.3 ya usa suites seguras
+        - TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
+        - TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+        - TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305
+        - TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305
+        - TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+        - TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+
+# ---- Ejemplo comentado: balanceo 70/30 entre dos equipos ----
+#http:
+#  services:
+#    springboot-service:
+#      loadBalancer:
+#        servers:
+#          - url: "http://127.0.0.1:8080"
+#            weight: 7
+#          - url: "http://192.168.1.50:8080"
+#            weight: 3
