@@ -132,3 +132,13 @@ MIT License
 Thank you for using BlackOpsDocker! 🚀
 
 ---
+
+## Portainer (fuera del stack)
+Portainer y su agente están en **`portainer-compose.yml`** y se despliegan a mano, no como stack de Portainer
+(Portainer no puede redesplegarse a sí mismo: se pararía a mitad del despliegue).
+
+```bash
+docker compose -f portainer-compose.yml -p portainer up -d
+```
+El resto de servicios de `docker-compose.yml` (Traefik, Uptime Kuma, Prometheus, Glances, Jaeger, whoami y el bot de IP)
+se despliegan como el stack `blackopsdocker` de Portainer desde este repositorio.
