@@ -16,6 +16,10 @@ entryPoints:
     address: ":80"
   websecure:
     address: ":443"
+    transport:
+      respondingTimeouts:
+        readTimeout: 3600s   # subidas grandes (gestor de archivos de Pterodactyl); por defecto 60 s
+        idleTimeout: 180s
   metrics:
     address: ":8082"
 

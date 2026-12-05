@@ -70,21 +70,6 @@ services:
       - "traefik.http.routers.api.middlewares=dashboard-auth"
       - "traefik.http.middlewares.dashboard-auth.basicauth.users=${TRAEFIK_DASHBOARD_AUTH_USERPASS}"
 
-  github-pages:
-    image: alpine
-    container_name: github-pages
-    command: sh -c "sleep infinity"
-    networks:
-      - web
-    labels:
-      - "traefik.enable=true"
-      - "traefik.http.routers.web82.rule=Host(`blog.web82.es`)"
-      - "traefik.http.routers.web82.entrypoints=websecure"
-#      - "traefik.http.routers.web82.tls.certresolver=myresolver"
-      - "traefik.http.routers.web82.service=github-pages"
-      - "traefik.http.services.github-pages.loadbalancer.server.url=https://anthonyx82.github.io"
-
-
   whoami:
     image: traefik/whoami
     restart: unless-stopped
@@ -134,7 +119,7 @@ services:
     image: portainer/portainer-ce:lts
     container_name: portainer
     restart: always
-    command: -H tcp://portainer_agent:9001
+    command: -H tcp://portainer_agent:9001 --tlsskipverify
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - portainer_data:/data
@@ -146,7 +131,7 @@ services:
       - "traefik.http.routers.portainer.entrypoints=websecure"
       - "traefik.http.routers.portainer.tls.certresolver=myresolver"
       - "traefik.http.routers.portainer.tls=true"
-      - "traefik.http.services.portainer.loadbalancer.server.port=9443"
+      - "traefik.http.services.portainer.loadbalancer.server.port=9000"
 
   portainer_agent:
     image: portainer/agent:lts
