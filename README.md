@@ -121,6 +121,7 @@ Every HTTPS route goes through the global **`secure-chain`** (`traefik/dynamic_c
 | Layer | What it does |
 |---|---|
 | **Fail2ban** (plugin `tomMoulard/fail2ban` v0.11) | Blocks and bans scanner paths at once (`/.env`, `/.git`, `wp-login.php`, `phpmyadmin`, `cgi-bin`…). Counts 401/403/405 per IP: 20 in 10 min means a 3 h ban. The ban applies to **every domain** and survives restarts (`logs/fail2ban-jail.csv`). LAN and Docker networks are allowlisted. |
+| **Real IP behind Cloudflare** | When domains use Cloudflare's proxy (orange cloud), Traefik only trusts `X-Forwarded-For` coming from [Cloudflare's IPs](https://www.cloudflare.com/ips/) (`forwardedHeaders.trustedIPs`), and fail2ban, rate limit and inflight count the visitor's IP instead of Cloudflare's. A ban never blocks everyone behind the same edge, and nobody can spoof the header by connecting directly. |
 | **Rate limit** | 100 req/s per IP (bursts of 300) → 429. |
 | **InFlightReq** | At most 100 concurrent requests per IP. |
 | **Headers** | 1-year HSTS with subdomains, `X-Frame-Options: SAMEORIGIN`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`; strips `Server`, `X-Powered-By` and the client's `Forwarded` header. |
@@ -139,7 +140,7 @@ To list or lift bans:
 
 ```bash
 cat traefik/logs/fail2ban-jail.csv           # IP,date of each ban
-docker logs traefik 2>&1 | grep "IP banned"
+docker logs traefik 2>&1 | grep -i fail2ban   # plugin errors only
 # unban: delete its lines from the csv and restart Traefik
 ```
 
