@@ -33,8 +33,10 @@ if r.returncode: sys.exit("ERROR arrancando portainer-tmp: " + r.stderr)
 try:
     T = "http://%s:9000/api" % ip("portainer-tmp")
     wait(lambda: call(T, "GET", "/system/status", t=5), 90, "portainer-tmp")
-    pw = secrets.token_urlsafe(24)
-    call(T, "POST", "/users/admin/init", {"Username": "admin", "Password": pw})
+    pw = secrets.token_urlsafe(24); import re
+    log = sh("docker", "logs", "portainer-tmp").stdout + sh("docker", "logs", "portainer-tmp").stderr
+    tok = re.findall(r"setup_token=([A-Za-z0-9_-]+)", re.sub(r"\x1b\[[0-9;]*m", "", log))
+    call(T, "POST", "/users/admin/init", {"Username": "admin", "Password": pw}, hdr={"X-Setup-Token": tok[-1]} if tok else {})
     jwt = call(T, "POST", "/auth", {"Username": "admin", "Password": pw})["jwt"]; A = {"Authorization": "Bearer " + jwt}
     ep = call(T, "POST", "/endpoints", hdr=A, form={"Name": "local", "EndpointCreationType": "1"})["Id"]
     for c in ("portainer", "portainer_agent"): sh("docker", "rm", "-f", c)

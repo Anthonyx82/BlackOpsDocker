@@ -39,3 +39,4 @@ prometheus/*.log
 
 # Otros docker-compose temporales
 *.override.yml
+traefik/*.bak*
